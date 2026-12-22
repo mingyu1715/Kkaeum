@@ -1,8 +1,47 @@
 import Foundation
 import Combine
+import IOKit.pwr_mgt
+
+// A process-scoped assertion leaves the user's AC and battery timers intact.
+@MainActor
+private final class DisplayHold {
+    private var assertion: IOPMAssertionID?
+
+    func set(_ active: Bool) -> Bool {
+        if active {
+            guard assertion == nil else { return true }
+            var id: IOPMAssertionID = 0
+            let result = IOPMAssertionCreateWithName(
+                kIOPMAssertPreventUserIdleDisplaySleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "깨움 · 잠자기 방지와 화면 연동" as CFString, &id
+            )
+            guard result == kIOReturnSuccess else { return false }
+            assertion = id
+        } else if let id = assertion {
+            guard IOPMAssertionRelease(id) == kIOReturnSuccess else { return false }
+            assertion = nil
+        }
+        return true
+    }
+}
 
 @MainActor
 final class ScreenSaver: ObservableObject {
+    static let shared: ScreenSaver = {
+        let key = "screenSaver.linkToSleep"
+        let hold = DisplayHold()
+        return ScreenSaver(linked: UserDefaults.standard.bool(forKey: key),
+                           saveLink: { UserDefaults.standard.set($0, forKey: key) },
+                           holdDisplay: { hold.set($0) })
+    }()
+
+    @Published private(set) var linked: Bool
+    @Published private(set) var displayHeld = false
+    @Published private(set) var linkWarning: String?
+    private let saveLink: (Bool) -> Void
+    private let holdDisplay: (Bool) -> Bool
+
     @Published private(set) var enabled = false
     @Published private(set) var managed = false
     @Published private(set) var detail = ""
@@ -48,9 +87,39 @@ final class ScreenSaver: ObservableObject {
 
     private let preferences: Preferences
 
-    init(preferences: Preferences = .current) {
+    init(preferences: Preferences = .current, linked: Bool = false,
+         saveLink: @escaping (Bool) -> Void = { _ in },
+         holdDisplay: @escaping (Bool) -> Bool = { _ in true }) {
         self.preferences = preferences
+        self.linked = linked
+        self.saveLink = saveLink
+        self.holdDisplay = holdDisplay
         refresh()
+    }
+
+    func setLinked(_ enabled: Bool, sleepDisabled: Bool?) {
+        if linked != enabled {
+            linked = enabled
+            saveLink(enabled)
+        }
+        sync(sleepDisabled: sleepDisabled)
+    }
+
+    func sync(sleepDisabled: Bool?) {
+        let shouldHold = linked && sleepDisabled == true
+        linkWarning = nil
+        if shouldHold != displayHeld {
+            if holdDisplay(shouldHold) {
+                displayHeld = shouldHold
+            } else {
+                linkWarning = shouldHold ? "화면을 켜 두지 못했어요. 새로 고침을 눌러 주세요."
+                                         : "화면 꺼짐을 복원하지 못했어요. 새로 고침을 눌러 주세요."
+            }
+        }
+        guard linked, let sleepDisabled else { return }
+        // Synchronize on launch and after verified power changes, including
+        // those made by a control or widget. Never guess an unknown state.
+        setEnabled(!sleepDisabled)
     }
 
     private var resumeSeconds: Int {

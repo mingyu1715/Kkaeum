@@ -4,6 +4,7 @@ import ServiceManagement
 struct Panel: View {
     @ObservedObject var model: PowerController
     var openPreferences: () -> Void
+    @ObservedObject private var saver = ScreenSaver.shared
     private var enabled: Bool { model.enabled == true }
 
     var body: some View {
@@ -30,7 +31,7 @@ struct Panel: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("잠자기 방지").font(.system(size: 15, weight: .semibold))
-                    Text(model.enabled == nil ? "상태 확인 필요" : (enabled ? "Mac이 깨어 있어요" : "자동 잠자기 허용"))
+                    Text(model.enabled == nil ? "상태 확인 필요" : (enabled ? (saver.displayHeld ? "Mac과 화면 켜 두기" : "Mac이 깨어 있어요") : "자동 잠자기 허용"))
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
@@ -46,7 +47,7 @@ struct Panel: View {
                     .disabled(model.enabled == nil || !model.installed)
                 }
             }.padding(.bottom, 4)
-            if let message = model.warning ?? (model.installed ? nil : "설정에서 전용 도우미를 설치해 주세요.") {
+            if let message = model.warning ?? saver.linkWarning ?? (saver.linked ? saver.warning : nil) ?? (model.installed ? nil : "설정에서 전용 도우미를 설치해 주세요.") {
                 Divider()
                 HStack {
                     Text(message).font(.callout).foregroundStyle(.secondary)
@@ -91,7 +92,7 @@ struct Panel: View {
 struct PreferencesView: View {
     @ObservedObject var model: PowerController
     @StateObject private var prefs = SettingsState()
-    @StateObject private var saver = ScreenSaver()
+    @ObservedObject private var saver = ScreenSaver.shared
     private var needsApproval: Bool { prefs.login == .requiresApproval }
 
     var body: some View {
@@ -110,15 +111,34 @@ struct PreferencesView: View {
                     )).labelsHidden().toggleStyle(.switch).disabled(prefs.changing)
                 }
                 HStack(spacing: 12) {
+                    badge("display", .mint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("잠자기 방지와 화면 연동")
+                        Text("방지 중엔 화면을 켜 두고, 해제하면 화면 보호기를 켭니다.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("잠자기 방지와 화면 연동", isOn: Binding(
+                        get: { saver.linked }, set: { value in
+                            model.refresh()
+                            saver.setLinked(value, sleepDisabled: model.enabled)
+                        }
+                    )).labelsHidden().toggleStyle(.switch).disabled(model.busy)
+                }
+                if let message = saver.linkWarning {
+                    Text(message).font(.callout).foregroundStyle(.orange)
+                }
+                HStack(spacing: 12) {
                     badge("photo.on.rectangle.angled", .orange)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("화면 보호기 자동 시작")
-                        Text(saver.detail).font(.callout).foregroundStyle(.secondary)
+                        Text(saver.linked && !saver.enabled && !saver.managed ? "잠자기 방지 중에는 꺼짐" : saver.detail).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Toggle("화면 보호기 자동 시작", isOn: Binding(
                         get: { saver.enabled }, set: { saver.setEnabled($0) }
-                    )).labelsHidden().toggleStyle(.switch).disabled(saver.managed)
+                    )).labelsHidden().toggleStyle(.switch).disabled(saver.managed || saver.linked)
                 }
                 if let message = saver.warning {
                     Text(message).font(.callout).foregroundStyle(.orange)
@@ -163,7 +183,7 @@ struct PreferencesView: View {
                 }
             }
             HStack {
-                Text("앱을 종료해도 잠자기 설정은 유지됩니다.\n화면 꺼짐 시간은 바뀌지 않습니다.")
+                Text(saver.linked ? "화면 켜 두기는 앱 실행 중에만 적용됩니다.\n연동을 끄면 화면 보호기를 직접 설정할 수 있어요." : "앱을 종료해도 잠자기 설정은 유지됩니다.\n화면 꺼짐 시간은 바뀌지 않습니다.")
                     .foregroundStyle(.secondary).font(.callout).lineSpacing(3)
                 Spacer()
                 Button {
@@ -175,7 +195,7 @@ struct PreferencesView: View {
             }.listRowBackground(Color.clear)
         }
         .formStyle(.grouped)
-        .frame(width: 452, height: 494)
+        .frame(width: 470, height: 572)
         .task {
             saver.refresh()
             prefs.login = SMAppService.mainApp.status

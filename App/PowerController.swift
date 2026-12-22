@@ -4,7 +4,9 @@ import WidgetKit
 
 @MainActor
 final class PowerController: ObservableObject {
-    static let shared = PowerController()
+    static let shared = PowerController(syncDisplay: { state in
+        ScreenSaver.shared.sync(sleepDisabled: state)
+    })
     @Published private(set) var enabled: Bool?
     @Published private(set) var busy = false
     @Published private(set) var installed = HelperClient.installed
@@ -13,9 +15,11 @@ final class PowerController: ObservableObject {
     private let read: () -> Bool?
     private let write: (Bool) async throws -> Void
     private let reload: () -> Void
+    private let syncDisplay: (Bool?) -> Void
 
     init(read: @escaping () -> Bool? = PowerState.read,
          write: @escaping (Bool) async throws -> Void = { try await HelperClient.request($0) },
+         syncDisplay: @escaping (Bool?) -> Void = { _ in },
          reload: @escaping () -> Void = {
              WidgetCenter.shared.reloadTimelines(ofKind: PowerState.widgetKind)
              ControlCenter.shared.reloadControls(ofKind: PowerState.controlKind)
@@ -23,6 +27,7 @@ final class PowerController: ObservableObject {
         self.read = read
         self.write = write
         self.reload = reload
+        self.syncDisplay = syncDisplay
         enabled = read()
     }
 
@@ -32,7 +37,10 @@ final class PowerController: ObservableObject {
         if changed { enabled = new }
         let present = HelperClient.installed
         if present != installed { installed = present; helperReady = false }
-        if changed || force { reload() }
+        if changed || force {
+            syncDisplay(new)
+            reload()
+        }
     }
 
     func checkConnection() async {

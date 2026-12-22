@@ -36,6 +36,29 @@ import Darwin
         precondition(HelperSpec.arguments(for: true) == ["-a", "disablesleep", "1"])
         print("PASS: toggles, same-value request, external changes, read failure, write rejection, verification")
 
+        var systemState = true
+        var timer = 120
+        var savedTimer = 0
+        var held = false
+        let screen = ScreenSaver(preferences: .init(
+            read: { timer }, forced: { false }, write: { timer = $0; return true },
+            saved: { savedTimer }, save: { savedTimer = $0 }
+        ), linked: true, holdDisplay: { held = $0; return true })
+        let integrated = PowerController(
+            read: { systemState }, write: { systemState = $0 },
+            syncDisplay: { screen.sync(sleepDisabled: $0) }, reload: {}
+        )
+        integrated.refresh(force: true)
+        precondition(held && timer == 0 && savedTimer == 120)
+        try await integrated.change(to: false)
+        precondition(!held && timer == 120)
+        try await integrated.change(to: true)
+        precondition(held && timer == 0)
+        systemState = false
+        integrated.refresh()
+        precondition(!held && timer == 120)
+        print("PASS: linked power controller launch, both toggle directions and external change")
+
         let bytes = try Data(contentsOf: URL(fileURLWithPath: "App/KkaeumHelper.bin"))
         let hash = String(repeating: "a", count: 40)
         for (payload, uid, code) in [(bytes, uid_t(0), hash), (bytes, getuid(), hash + "x"),
