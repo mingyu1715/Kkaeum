@@ -2,7 +2,7 @@
 
 메뉴 막대, 제어 센터, 바탕화면 위젯에서 Mac의 자동 잠자기를 켜고 끌 수 있습니다. 세 곳 모두 시스템의 `SleepDisabled` 값을 읽습니다.
 
-**1.4 · Apple Silicon · macOS 27 이상**
+**1.4.1 · Apple Silicon · macOS 27 이상**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Docs/Widgets.png">
@@ -15,6 +15,11 @@ Xcode를 설치한 Mac에서 저장소를 내려받고 프로젝트 폴더에서
 
 ## 사용법
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Docs/Panel.png">
+  <img src="Docs/Panel-Light.png" width="340" alt="깨움 메뉴 하단의 설정 버튼과 종료 버튼">
+</picture>
+
 1. 응용 프로그램 폴더에서 **깨움**을 엽니다. 메뉴 막대의 커피잔 아이콘을 누르면 현재 상태를 볼 수 있습니다.
 2. 도우미가 설치되어 있지 않으면 **설정 → 전용 도우미 → 설치**를 누르고 macOS 관리자 인증을 진행합니다. 이 앱을 같은 계정에서 계속 사용할 때는 전환할 때마다 관리자 인증을 할 필요가 없습니다.
 3. **제어 센터 → 제어 항목 편집**에서 ‘깨움’ 또는 ‘잠자기 방지’를 찾아 원하는 위치로 끌어 놓습니다.
@@ -24,7 +29,7 @@ Xcode를 설치한 Mac에서 저장소를 내려받고 프로젝트 폴더에서
 
 ## 설정
 
-메뉴 막대의 커피잔을 누르고 **설정**을 선택합니다. 맨 위에서 잠자기 방지를 바로 전환할 수 있습니다. 아래쪽에는 위젯 추가 방법과 새로 고침 버튼이 있습니다.
+메뉴 막대의 커피잔을 누르고 **설정**을 선택합니다. 메뉴가 열린 상태에서 **⌘,** 단축키로도 열 수 있습니다. 맨 위에서 잠자기 방지를 바로 전환할 수 있습니다. 아래쪽에는 위젯 추가 방법과 새로 고침 버튼이 있습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Docs/Settings.png">

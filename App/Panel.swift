@@ -1,28 +1,32 @@
 import SwiftUI
 import ServiceManagement
 
-// Keep glyphs above the material so they also remain visible when transparency is reduced.
-private struct GlassAction<S: InsettableShape>: ButtonStyle {
+// A live NSPopover already supplies its own material. Keep labels and icons
+// above an opaque fill in the same SwiftUI hierarchy, without a second glass layer.
+private struct PanelAction<S: Shape>: ButtonStyle {
     let shape: S
-    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Color.primary)
+        let dark = scheme == .dark
+        let ink: Color = dark ? .white : Color(white: 0.10)
+        let base = dark ? (configuration.isPressed ? 0.20 : 0.29)
+                        : (configuration.isPressed ? 0.82 : 0.94)
+        return configuration.label
+            .foregroundStyle(ink)
+            .fixedSize()
             .background {
-                if opaque {
-                    shape.fill(Color(nsColor: .controlBackgroundColor))
-                } else {
-                    shape.fill(.primary.opacity(0.045))
-                        .glassEffect(.regular.interactive(), in: shape)
+                ZStack {
+                    shape.fill(ink.opacity(contrast == .increased ? 0.65 : 0.19))
+                    shape.fill(LinearGradient(colors: [Color(white: base + 0.025), Color(white: base - 0.025)],
+                                              startPoint: .top, endPoint: .bottom))
+                        .padding(contrast == .increased ? 1.5 : 0.75)
                 }
             }
-            .overlay {
-                shape.strokeBorder(.primary.opacity(opaque ? 0.25 : 0.09), lineWidth: 0.7)
-                    .allowsHitTesting(false)
-            }
-            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.45)
+            .contentShape(shape)
+            .opacity(enabled ? 1 : 0.5)
     }
 }
 
@@ -96,32 +100,34 @@ struct Panel: View {
                     .padding(.vertical, 7)
             }
             Color.clear.frame(height: 11)
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 9) {
-                    Label(saver.linked ? "화면 연동 켜짐" : "화면 연동 꺼짐",
-                          systemImage: saver.linked ? "link" : "link.badge.plus")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-                    Spacer(minLength: 3)
-                    Button(action: openPreferences) {
-                        Label("설정", systemImage: "gearshape")
-                            .font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .contentShape(Capsule())
+            HStack(spacing: 9) {
+                Label(saver.linked ? "화면 연동 켜짐" : "화면 연동 꺼짐",
+                      systemImage: saver.linked ? "link" : "link.badge.plus")
+                    .labelStyle(.titleAndIcon)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+                Spacer(minLength: 3)
+                Button(action: openPreferences) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "gearshape").accessibilityHidden(true)
+                        Text("설정")
                     }
-                    .buttonStyle(GlassAction(shape: Capsule()))
-                    .keyboardShortcut(",", modifiers: .command)
-                    .help("깨움 설정 (⌘,)")
-                    Button { NSApp.terminate(nil) } label: {
-                        Image(systemName: "power").font(.system(size: 13, weight: .medium))
-                            .frame(width: 30, height: 30).contentShape(Circle())
-                    }
-                    .buttonStyle(GlassAction(shape: Circle()))
-                    .disabled(model.busy)
-                    .keyboardShortcut("q", modifiers: .command)
-                    .help("깨움 종료 (⌘Q)").accessibilityLabel("깨움 종료")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14).frame(height: 32)
                 }
+                .buttonStyle(PanelAction(shape: Capsule()))
+                .keyboardShortcut(",", modifiers: .command)
+                .accessibilityLabel("설정")
+                .help("깨움 설정 (⌘,)")
+                Button { NSApp.terminate(nil) } label: {
+                    Image(systemName: "power").font(.system(size: 14, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(PanelAction(shape: Circle()))
+                .disabled(model.busy)
+                .keyboardShortcut("q", modifiers: .command)
+                .help("깨움 종료 (⌘Q)").accessibilityLabel("깨움 종료")
             }
         }
         .padding(12)
@@ -307,27 +313,28 @@ struct PreferencesView: View {
     }
 
     private var footer: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack {
-                Button { prefs.guideVisible = true } label: {
-                    Label("위젯 추가 방법", systemImage: "square.grid.2x2")
-                        .padding(.horizontal, 14).frame(height: 32)
-                        .contentShape(Capsule())
+        HStack {
+            Button { prefs.guideVisible = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "square.grid.2x2").accessibilityHidden(true)
+                    Text("위젯 추가 방법")
                 }
-                .buttonStyle(GlassAction(shape: Capsule()))
-                .popover(isPresented: $prefs.guideVisible, arrowEdge: .bottom) { WidgetGuide() }
-                Spacer()
-                Button {
-                    model.refresh(force: true)
-                    Task { await loadState() }
-                } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(GlassAction(shape: Circle()))
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(model.busy).accessibilityLabel("새로 고침").help("새로 고침 (⌘R)")
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 14).frame(height: 32)
             }
+            .buttonStyle(PanelAction(shape: Capsule()))
+            .popover(isPresented: $prefs.guideVisible, arrowEdge: .bottom) { WidgetGuide() }
+            Spacer()
+            Button {
+                model.refresh(force: true)
+                Task { await loadState() }
+            } label: {
+                Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .medium))
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(PanelAction(shape: Circle()))
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(model.busy).accessibilityLabel("새로 고침").help("새로 고침 (⌘R)")
         }
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 16)
     }
