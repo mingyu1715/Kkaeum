@@ -1,62 +1,131 @@
 import SwiftUI
 import ServiceManagement
 
+// Keep glyphs above the material so they also remain visible when transparency is reduced.
+private struct GlassAction<S: InsettableShape>: ButtonStyle {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color.primary)
+            .background {
+                if opaque {
+                    shape.fill(Color(nsColor: .controlBackgroundColor))
+                } else {
+                    shape.fill(.primary.opacity(0.045))
+                        .glassEffect(.regular.interactive(), in: shape)
+                }
+            }
+            .overlay {
+                shape.strokeBorder(.primary.opacity(opaque ? 0.25 : 0.09), lineWidth: 0.7)
+                    .allowsHitTesting(false)
+            }
+            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.45)
+    }
+}
+
+// The popover and the settings window always use the same control and source of truth.
+struct SleepSwitch: View {
+    @ObservedObject var model: PowerController
+    @ObservedObject var saver: ScreenSaver
+    var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var on: Bool { model.enabled == true }
+    private var subtitle: String {
+        if model.enabled == nil { return "상태를 확인할 수 없어요" }
+        if !on { return "자동 잠자기 허용" }
+        return saver.displayHeld ? "Mac과 화면이 깨어 있어요" : "Mac이 깨어 있어요"
+    }
+
+    var body: some View {
+        HStack(spacing: expanded ? 14 : 11) {
+            StateEmblem(state: model.enabled, diameter: expanded ? 60 : 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("잠자기 방지")
+                    .font(.system(size: expanded ? 19 : 16, weight: .semibold))
+                Text(subtitle)
+                    .font(.system(size: expanded ? 13 : 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            ZStack {
+                Toggle("잠자기 방지", isOn: Binding(
+                    get: { on },
+                    set: { target in Task { try? await model.change(to: target) } }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.large)
+                .disabled(model.busy || model.enabled == nil || !model.installed)
+                .opacity(model.busy ? 0 : 1)
+                .accessibilityValue(PowerState.label(model.enabled))
+                .help(on ? "자동 잠자기 허용" : "자동 잠자기 방지")
+                if model.busy { ProgressView().controlSize(.small) }
+            }
+        }
+        .padding(.horizontal, expanded ? 17 : 13)
+        .padding(.vertical, expanded ? 16 : 14)
+        .background { Sky(enabled: on) }
+        .clipShape(RoundedRectangle(cornerRadius: expanded ? 20 : 17, style: .continuous))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.enabled)
+    }
+}
+
 struct Panel: View {
     @ObservedObject var model: PowerController
     var openPreferences: () -> Void
     @ObservedObject private var saver = ScreenSaver.shared
-    private var enabled: Bool { model.enabled == true }
+
+    private var issue: String? {
+        model.warning ?? saver.linkWarning ?? (saver.linked ? saver.warning : nil)
+            ?? (model.installed ? nil : "설정에서 전용 도우미를 설치해 주세요.")
+    }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Text("깨움")
-                    .font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Button(action: openPreferences) {
-                    Image(systemName: "gearshape").frame(width: 23, height: 23)
-                }.help("설정").accessibilityLabel("설정").keyboardShortcut(",", modifiers: .command)
-                Button { NSApp.terminate(nil) } label: {
-                    Image(systemName: "power").frame(width: 23, height: 23)
-                }.help("깨움 종료").accessibilityLabel("깨움 종료")
-                    .disabled(model.busy).keyboardShortcut("q", modifiers: .command)
-            }
-            .foregroundStyle(.secondary).buttonStyle(.plain)
+        VStack(spacing: 0) {
+            SleepSwitch(model: model, saver: saver)
 
-            HStack(spacing: 12) {
-                StateMark(enabled: enabled)
-                    .frame(width: 27, height: 27)
-                    .frame(width: 46, height: 46)
-                    .background { Sky(enabled: enabled) }
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("잠자기 방지").font(.system(size: 15, weight: .semibold))
-                    Text(model.enabled == nil ? "상태 확인 필요" : (enabled ? (saver.displayHeld ? "Mac과 화면 켜 두기" : "Mac이 깨어 있어요") : "자동 잠자기 허용"))
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 6)
-                if model.busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Toggle("잠자기 방지", isOn: Binding(get: { enabled }, set: { desired in
-                        Task { try? await model.change(to: desired) }
-                    }))
-                    .toggleStyle(.switch).labelsHidden()
-                    .controlSize(.large)
-                    .tint(Color(red: 0.02, green: 0.65, blue: 0.52))
-                    .disabled(model.enabled == nil || !model.installed)
-                }
-            }.padding(.bottom, 4)
-            if let message = model.warning ?? saver.linkWarning ?? (saver.linked ? saver.warning : nil) ?? (model.installed ? nil : "설정에서 전용 도우미를 설치해 주세요.") {
-                Divider()
-                HStack {
-                    Text(message).font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("설정", action: openPreferences).controlSize(.small)
+            if let issue {
+                Label(issue, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 7)
+            }
+            Color.clear.frame(height: 11)
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 9) {
+                    Label(saver.linked ? "화면 연동 켜짐" : "화면 연동 꺼짐",
+                          systemImage: saver.linked ? "link" : "link.badge.plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
+                    Spacer(minLength: 3)
+                    Button(action: openPreferences) {
+                        Label("설정", systemImage: "gearshape")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 12).frame(height: 30)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(GlassAction(shape: Capsule()))
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("깨움 설정 (⌘,)")
+                    Button { NSApp.terminate(nil) } label: {
+                        Image(systemName: "power").font(.system(size: 13, weight: .medium))
+                            .frame(width: 30, height: 30).contentShape(Circle())
+                    }
+                    .buttonStyle(GlassAction(shape: Circle()))
+                    .disabled(model.busy)
+                    .keyboardShortcut("q", modifiers: .command)
+                    .help("깨움 종료 (⌘Q)").accessibilityLabel("깨움 종료")
                 }
             }
-        }.padding(.horizontal, 18).padding(.vertical, 14).frame(width: 296)
+        }
+        .padding(12)
+        .frame(width: 340)
     }
 }
 
@@ -64,6 +133,7 @@ struct Panel: View {
     @Published var login = SMAppService.mainApp.status
     @Published var changing = false
     @Published var removing = false
+    @Published var guideVisible = false
     @Published var failure: String?
 
     func setLogin(_ enabled: Bool) {
@@ -89,6 +159,38 @@ struct Panel: View {
     }
 }
 
+private struct PreferenceLabel: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let detail: String?
+
+    init(_ title: String, symbol: String, color: Color, detail: String? = nil) {
+        self.title = title
+        self.symbol = symbol
+        self.color = color
+        self.detail = detail
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                if let detail {
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.padding(.vertical, 2)
+    }
+}
+
 struct PreferencesView: View {
     @ObservedObject var model: PowerController
     @StateObject private var prefs = SettingsState()
@@ -96,111 +198,59 @@ struct PreferencesView: View {
     private var needsApproval: Bool { prefs.login == .requiresApproval }
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 12) {
-                    badge("power", .blue)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("로그인 시 깨움 실행")
-                        Text("잠자기 설정을 유지하고 메뉴 막대에 표시합니다.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("로그인 시 깨움 실행", isOn: Binding(
-                        get: { prefs.login == .enabled }, set: { prefs.setLogin($0) }
-                    )).labelsHidden().toggleStyle(.switch).disabled(prefs.changing)
-                }
-                HStack(spacing: 12) {
-                    badge("display", .mint)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("잠자기 방지와 화면 연동")
-                        Text("방지 중엔 화면을 켜 두고, 해제하면 화면 보호기를 켭니다.")
-                            .font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    Toggle("잠자기 방지와 화면 연동", isOn: Binding(
+        VStack(spacing: 0) {
+            SleepSwitch(model: model, saver: saver, expanded: true)
+                .padding(.horizontal, 20).padding(.top, 17)
+            Form {
+                Section("디스플레이") {
+                    Toggle(isOn: Binding(
                         get: { saver.linked }, set: { value in
                             model.refresh()
                             saver.setLinked(value, sleepDisabled: model.enabled)
                         }
-                    )).labelsHidden().toggleStyle(.switch).disabled(model.busy)
-                }
-                if let message = saver.linkWarning {
-                    Text(message).font(.callout).foregroundStyle(.orange)
-                }
-                HStack(spacing: 12) {
-                    badge("photo.on.rectangle.angled", .orange)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("화면 보호기 자동 시작")
-                        Text(saver.linked && !saver.enabled && !saver.managed ? "잠자기 방지 중에는 꺼짐" : saver.detail).font(.callout).foregroundStyle(.secondary)
+                    )) {
+                        PreferenceLabel("잠자기 방지와 화면 연동", symbol: "display", color: .teal,
+                            detail: "방지 중에는 화면을 켜 두고, 해제하면 화면 보호기를 켭니다.")
                     }
-                    Spacer()
-                    Toggle("화면 보호기 자동 시작", isOn: Binding(
-                        get: { saver.enabled }, set: { saver.setEnabled($0) }
-                    )).labelsHidden().toggleStyle(.switch).disabled(saver.managed || saver.linked)
+                    .disabled(model.busy)
+                    .accessibilityLabel("잠자기 방지와 화면 연동")
+                    screenSaverRow
+                    if let message = saver.linkWarning ?? saver.warning { warning(message) }
                 }
-                if let message = saver.warning {
-                    Text(message).font(.callout).foregroundStyle(.orange)
-                }
-                if needsApproval || prefs.failure != nil {
-                    HStack {
-                        Text(prefs.failure ?? "시스템 설정에서 승인이 필요합니다.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("로그인 항목 열기") { SMAppService.openSystemSettingsLoginItems() }
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { prefs.login == .enabled }, set: { prefs.setLogin($0) }
+                    )) {
+                        PreferenceLabel("로그인 시 깨움 실행", symbol: "power", color: .blue)
                     }
-                }
-            }
-            Section("위젯 추가") {
-                row("switch.2", .indigo, "제어 센터", "제어 항목 편집 → 깨움 → 잠자기 방지")
-                row("macwindow", .teal, "바탕화면", "빈 곳 우클릭 → 위젯 편집 → 깨움")
-            }
-            Section("잠자기 방지") {
-                HStack(spacing: 12) {
-                    badge("lock.shield.fill", .gray)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("전용 도우미")
-                        HStack(spacing: 5) {
-                            Circle().fill(model.helperReady ? Color.green : Color.secondary)
-                                .frame(width: 7, height: 7)
-                            Text(model.busy ? "변경 중" : (model.helperReady ? "사용 가능" :
-                                 (model.installed ? "연결 확인 필요" : "설치 필요")))
-                                .font(.callout).foregroundStyle(.secondary)
+                    .disabled(prefs.changing)
+                    .accessibilityLabel("로그인 시 깨움 실행")
+                    if needsApproval || prefs.failure != nil {
+                        HStack {
+                            warning(prefs.failure ?? "시스템 설정에서 승인이 필요합니다.")
+                            Spacer()
+                            Button("로그인 항목 열기") { SMAppService.openSystemSettingsLoginItems() }
                         }
                     }
-                    Spacer()
-                    if !model.helperReady {
-                        Button(model.installed ? "다시 설치" : "설치") { Task { await model.configure(install: true) } }
-                            .disabled(model.busy)
-                    }
-                    if model.installed {
-                        Button("삭제…") { prefs.removing = true }.disabled(model.busy)
-                    }
-                }
-                if let message = model.warning {
-                    Text(message).font(.callout).foregroundStyle(.orange)
+                    helperRow
+                    if let message = model.warning { warning(message) }
+                } header: {
+                    Text("일반")
+                } footer: {
+                    Text(saver.linked
+                         ? "깨움을 종료하면 잠자기 설정은 그대로 유지되고 화면은 원래 설정에 따라 꺼집니다."
+                         : "깨움을 종료해도 Mac의 잠자기 설정은 유지됩니다.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack {
-                Text(saver.linked ? "화면 켜 두기는 앱 실행 중에만 적용됩니다.\n연동을 끄면 화면 보호기를 직접 설정할 수 있어요." : "앱을 종료해도 잠자기 설정은 유지됩니다.\n화면 꺼짐 시간은 바뀌지 않습니다.")
-                    .foregroundStyle(.secondary).font(.callout).lineSpacing(3)
-                Spacer()
-                Button {
-                    saver.refresh()
-                    model.refresh(force: true)
-                    Task { await model.checkConnection() }
-                } label: { Label("새로 고침", systemImage: "arrow.clockwise") }
-                .disabled(model.busy).controlSize(.small)
-            }.listRowBackground(Color.clear)
+            .formStyle(.grouped)
+            .toggleStyle(.switch)
+            .scrollBounceBehavior(.basedOnSize)
+            footer
         }
-        .formStyle(.grouped)
-        .frame(width: 470, height: 572)
-        .task {
-            saver.refresh()
-            prefs.login = SMAppService.mainApp.status
-            await model.checkConnection()
-        }
+        .frame(width: 488, height: 528)
+        .task { await loadState() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             saver.refresh()
             prefs.login = SMAppService.mainApp.status
@@ -213,20 +263,97 @@ struct PreferencesView: View {
         }
     }
 
-    private func badge(_ symbol: String, _ color: Color) -> some View {
-        Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white).frame(width: 28, height: 28)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityHidden(true)
+    @ViewBuilder private var screenSaverRow: some View {
+        if saver.linked || saver.managed {
+            LabeledContent {
+                Text(saver.enabled ? saver.detail : "꺼짐")
+                    .foregroundStyle(.secondary).font(.callout)
+            } label: {
+                PreferenceLabel("화면 보호기", symbol: "photo.on.rectangle", color: .indigo,
+                                detail: saver.managed ? "관리자가 설정함" : "화면 연동을 끄면 직접 설정할 수 있어요.")
+            }
+        } else {
+            Toggle(isOn: Binding(get: { saver.enabled }, set: { saver.setEnabled($0) })) {
+                PreferenceLabel("화면 보호기 자동 시작", symbol: "photo.on.rectangle", color: .indigo,
+                                detail: saver.detail)
+            }
+            .accessibilityLabel("화면 보호기 자동 시작")
+        }
     }
 
-    private func row(_ symbol: String, _ color: Color, _ title: String, _ path: String) -> some View {
-        HStack(spacing: 12) {
-            badge(symbol, color)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                Text(path).font(.callout).foregroundStyle(.secondary)
+    private var helperRow: some View {
+        HStack(spacing: 9) {
+            PreferenceLabel("전용 도우미", symbol: "lock.shield.fill", color: .gray)
+            Spacer()
+            if model.busy {
+                ProgressView().controlSize(.small)
+            } else if model.helperReady {
+                Label("연결됨", systemImage: "checkmark.circle.fill")
+                    .labelStyle(.titleAndIcon).font(.callout)
+                    .foregroundStyle(.secondary).symbolRenderingMode(.multicolor)
+            } else {
+                Button(model.installed ? "다시 설치…" : "설치…") {
+                    Task { await model.configure(install: true) }
+                }.controlSize(.small)
             }
-        }.padding(.vertical, 1)
+            if model.installed {
+                Menu {
+                    Button("도우미 삭제…", role: .destructive) { prefs.removing = true }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .fixedSize().disabled(model.busy).help("도우미 관리").accessibilityLabel("도우미 관리")
+            }
+        }
+    }
+
+    private var footer: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack {
+                Button { prefs.guideVisible = true } label: {
+                    Label("위젯 추가 방법", systemImage: "square.grid.2x2")
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(GlassAction(shape: Capsule()))
+                .popover(isPresented: $prefs.guideVisible, arrowEdge: .bottom) { WidgetGuide() }
+                Spacer()
+                Button {
+                    model.refresh(force: true)
+                    Task { await loadState() }
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(GlassAction(shape: Circle()))
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(model.busy).accessibilityLabel("새로 고침").help("새로 고침 (⌘R)")
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 16)
+    }
+
+    private func loadState() async {
+        saver.refresh()
+        prefs.login = SMAppService.mainApp.status
+        await model.checkConnection()
+    }
+
+    private func warning(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.circle.fill")
+            .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct WidgetGuide: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("위젯 추가 방법").font(.title3.weight(.semibold))
+            PreferenceLabel("제어 센터", symbol: "switch.2", color: .indigo,
+                            detail: "제어 항목 편집에서 ‘깨움’을 검색하고 잠자기 방지를 원하는 위치에 끌어다 놓으세요.")
+            Divider()
+            PreferenceLabel("바탕화면", symbol: "macwindow", color: .teal,
+                            detail: "바탕화면의 빈 곳을 우클릭한 뒤 위젯 편집에서 ‘깨움’을 찾아 원하는 크기를 선택하세요.")
+        }.padding(20).frame(width: 314)
     }
 }

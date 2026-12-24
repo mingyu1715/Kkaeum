@@ -1,56 +1,128 @@
 import SwiftUI
 
 enum Palette {
-    static let mint = Color(red: 0.47, green: 0.98, blue: 0.84)
-    static let lavender = Color(red: 0.81, green: 0.82, blue: 1)
+    static let mint = Color(red: 0.49, green: 1, blue: 0.86)
+    static let lavender = Color(red: 0.82, green: 0.84, blue: 1)
     static let gold = Color(red: 1, green: 0.83, blue: 0.42)
+
     static func accent(_ enabled: Bool) -> Color { enabled ? mint : lavender }
+    static func ink(_ enabled: Bool) -> Color {
+        enabled ? Color(red: 0.01, green: 0.34, blue: 0.28) : Color(red: 0.22, green: 0.23, blue: 0.59)
+    }
 }
 
+/// The system can remove this entire layer when it supplies a tinted or clear background.
 struct Sky: View {
     let enabled: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var dark: Bool { scheme == .dark }
+
+    private var tones: [Color] {
+        if dark {
+            return enabled
+                ? [Color(red: 0.045, green: 0.16, blue: 0.18), Color(red: 0.06, green: 0.26, blue: 0.28),
+                   Color(red: 0.12, green: 0.56, blue: 0.51)]
+                : [Color(red: 0.105, green: 0.105, blue: 0.20), Color(red: 0.17, green: 0.18, blue: 0.36),
+                   Color(red: 0.36, green: 0.40, blue: 0.73)]
+        }
+        return enabled
+            ? [Color(red: 0.93, green: 0.99, blue: 0.98), Color(red: 0.84, green: 0.96, blue: 0.95),
+               Color(red: 0.51, green: 0.88, blue: 0.80)]
+            : [Color(red: 0.97, green: 0.97, blue: 1.0), Color(red: 0.88, green: 0.89, blue: 0.98),
+               Color(red: 0.67, green: 0.70, blue: 0.96)]
+    }
+
     var body: some View {
         ZStack {
-            LinearGradient(colors: enabled
-                ? [Color(red: 0.07, green: 0.28, blue: 0.29), Color(red: 0.04, green: 0.11, blue: 0.19)]
-                : [Color(red: 0.23, green: 0.24, blue: 0.46), Color(red: 0.08, green: 0.09, blue: 0.22)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
-            Canvas { context, size in
-                let radius = max(size.width, size.height)
-                for index in 0..<3 {
-                    let diameter = radius * (0.98 + 0.21 * Double(index))
-                    let arc = CGRect(x: size.width * 1.13 - diameter / 2,
-                                     y: size.height * 1.2 - diameter / 2,
-                                     width: diameter, height: diameter)
-                    context.stroke(Path(ellipseIn: arc), with: .color(.white.opacity(0.09)), lineWidth: 0.8)
+            LinearGradient(colors: tones, startPoint: .bottomLeading, endPoint: .topTrailing)
+            if !reduceTransparency {
+                GeometryReader { geometry in
+                    let height = geometry.size.height
+                    let width = geometry.size.width
+                    ForEach(0..<2) { index in
+                        let diameter = height * (index == 0 ? 1.92 : 1.4)
+                        Circle()
+                            .fill(LinearGradient(
+                                colors: [.white.opacity(dark ? 0.10 : 0.34), .clear, .black.opacity(0.04)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay {
+                                Circle().strokeBorder(
+                                    LinearGradient(colors: [.white.opacity(0.34), .clear, .white.opacity(0.06)],
+                                                   startPoint: .topLeading, endPoint: .center),
+                                    lineWidth: 1)
+                            }
+                            .frame(width: diameter, height: diameter)
+                            .position(x: width + height * (index == 0 ? 0.28 : 0.21),
+                                      y: height * (index == 0 ? 1.07 : 0.91))
+                    }
                 }
-                for (x, y, r) in [(0.72, 0.48, 1.1), (0.87, 0.78, 1.5), (0.57, 0.16, 1.2),
-                                  (0.64, 0.91, 0.9), (0.47, 0.36, 0.65)] {
-                    let dot = CGRect(x: size.width*x, y: size.height*y, width: r*2, height: r*2)
-                    context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.5)))
-                }
+                .mask(LinearGradient(colors: [.clear, .white.opacity(0.7), .white],
+                                     startPoint: UnitPoint(x: 0.52, y: 0.6), endPoint: .trailing))
             }
         }
+        .clipped()
         .accessibilityHidden(true)
     }
 }
 
 struct StateMark: View {
     let enabled: Bool
+    var colored = true
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        GeometryReader { geometry in
+            let side = min(geometry.size.width, geometry.size.height)
             Image(systemName: enabled ? "cup.and.saucer.fill" : "moon.fill")
                 .resizable().scaledToFit()
-                .foregroundStyle(Palette.accent(enabled))
-                .scaleEffect(enabled ? 0.87 : 1, anchor: .bottomLeading)
-                .padding(.trailing, 5)
-                .padding(.top, 4)
+                .foregroundStyle(colored ? (scheme == .dark ? Palette.accent(enabled) : Palette.ink(enabled)) : .primary)
+                .frame(width: side * (enabled ? 0.91 : 0.84), height: side * 0.84)
+                .position(x: side * (enabled ? 0.47 : 0.44), y: side * (enabled ? 0.63 : 0.57))
             Image(systemName: "sparkle")
                 .resizable().scaledToFit()
-                .foregroundStyle(Palette.gold)
-                .scaleEffect(0.32, anchor: .topTrailing)
+                .foregroundStyle(colored ? (scheme == .dark ? Palette.gold : Color.orange) : .primary)
+                .frame(width: side * 0.28, height: side * 0.28)
+                .position(x: side * 0.82, y: side * 0.14)
         }
         .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+}
+
+struct StateEmblem: View {
+    let state: Bool?
+    let diameter: CGFloat
+    var colored = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var dark: Bool { scheme == .dark }
+    private var enabled: Bool { state == true }
+
+    var body: some View {
+        ZStack {
+            if colored && !reduceTransparency {
+                Circle()
+                    .fill(LinearGradient(colors: [.white.opacity(dark ? 0.22 : 0.59), .white.opacity(0.06)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        Circle().strokeBorder(
+                            LinearGradient(colors: [.white.opacity(0.76), .white.opacity(0.09), .white.opacity(0.39)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9)
+                    }
+                    .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+            } else {
+                Circle().fill(Color.primary.opacity(0.1))
+            }
+            if state != nil {
+                StateMark(enabled: enabled, colored: colored)
+                    .padding(diameter * 0.22)
+            } else {
+                Image(systemName: "questionmark")
+                    .font(.system(size: diameter * 0.42, weight: .medium))
+            }
+        }
+        .frame(width: diameter, height: diameter)
         .accessibilityHidden(true)
     }
 }

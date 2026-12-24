@@ -27,59 +27,82 @@ struct WidgetFace: View {
     let wide: Bool
     @Environment(\.showsWidgetContainerBackground) private var background
     @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     private var enabled: Bool { state == true }
     private var colored: Bool { background && mode == .fullColor }
+    private var dark: Bool { scheme == .dark }
+    private var accent: Color {
+        guard colored else { return .primary }
+        return dark ? Palette.accent(enabled) : Palette.ink(enabled)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let unit = min(geometry.size.height, geometry.size.width)
-            let pad = max(12, unit * 0.115)
-            HStack(spacing: 2) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
+            let pad = max(11, unit * 0.115)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
                         if wide {
-                            Text("깨움").font(.system(size: 13, weight: .bold, design: .rounded))
-                                .foregroundStyle(colored ? Palette.accent(enabled) : .primary)
+                            Text("깨움")
+                                .font(.system(size: unit * 0.1, weight: .semibold))
+                                .foregroundStyle(accent)
+                                .widgetAccentable()
                         } else {
-                            StateMark(enabled: enabled).frame(width: unit * 0.255, height: unit * 0.255)
+                            emblem(diameter: unit * 0.32)
                         }
-                        Spacer()
-                        if !wide { switchMark }
+                        Spacer(minLength: 4)
+                        if !wide { indicator(unit: unit) }
                     }
                     Spacer(minLength: 3)
-                    Text("잠자기 방지").font(.system(size: unit*0.102, weight: .medium))
-                        .opacity(0.84)
-                    Text(PowerState.label(state))
-                        .font(.system(size: unit*0.185, weight: .bold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.65)
+                    Text("잠자기 방지")
+                        .font(.system(size: unit * 0.098, weight: .medium))
+                        .opacity(contrast == .increased ? 1 : 0.82)
+                    HStack(spacing: unit * 0.08) {
+                        Text(PowerState.label(state))
+                            .font(.system(size: unit * (wide ? 0.21 : 0.19), weight: .bold, design: .rounded))
+                            .minimumScaleFactor(0.65)
+                        if wide, state != nil { indicator(unit: unit) }
+                    }
+                    .padding(.top, 2)
                 }
                 if wide {
-                    VStack(alignment: .trailing) {
-                        switchMark
-                        Spacer()
-                        StateMark(enabled: enabled).frame(width: unit*0.47, height: unit*0.47)
-                    }.frame(width: unit*0.68, alignment: .trailing)
+                    Spacer(minLength: 4)
+                    emblem(diameter: unit * 0.68)
+                        .padding(.trailing, unit * 0.04)
                 }
             }
-            .padding(pad)
+            .lineLimit(1)
+            .padding(.horizontal, wide ? pad * 1.20 : pad)
+            .padding(.vertical, pad)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(colored ? Color.white : Color.primary)
+            .foregroundStyle(colored && dark ? .white : Color.primary)
             .contentShape(Rectangle())
         }
     }
 
-    @ViewBuilder private var switchMark: some View {
+    private func emblem(diameter: CGFloat) -> some View {
+        StateEmblem(state: state, diameter: diameter, colored: colored)
+            .widgetAccentable()
+    }
+
+    @ViewBuilder private func indicator(unit: CGFloat) -> some View {
         if state != nil {
+            let length = unit * 0.255
+            let height = unit * 0.145
             Capsule()
-                .fill(enabled ? Palette.mint : Color.white.opacity(0.22))
-                .frame(width: 36, height: 21)
+                .fill(colored && enabled ? Color(red: 0.0, green: 0.64, blue: 0.48)
+                                         : Color.primary.opacity(enabled ? 0.44 : 0.21))
                 .overlay(alignment: enabled ? .trailing : .leading) {
-                    Circle().fill(enabled ? Color(red: 0.09, green: 0.26, blue: 0.26) : .white)
-                        .frame(width: 15, height: 15).padding(3)
+                    Circle()
+                        .fill(colored ? .white : Color.primary)
+                        .padding(2)
+                        .shadow(color: .black.opacity(colored ? 0.16 : 0), radius: 1.5, y: 1)
                 }
-                .widgetAccentable()
-        } else {
-            Image(systemName: "exclamationmark.circle")
+                .frame(width: length, height: height)
+                .widgetAccentable(enabled)
+                .accessibilityHidden(true)
         }
     }
 }
